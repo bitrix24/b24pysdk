@@ -16,10 +16,6 @@ jobs:
       matrix:
         python-version: ["3.9", "3.15"]
 
-    env:
-      B24_DOMAIN: ${{ secrets.B24_DOMAIN }}
-      B24_WEBHOOK: ${{ secrets.B24_WEBHOOK }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,6 +43,32 @@ jobs:
   docker-ci:
     runs-on: ubuntu-latest
 
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build CI Docker image
+        run: |
+          docker build \
+            -f docker/ci.Dockerfile \
+            --build-arg PYTHON_VERSION=3.14 \
+            -t b24pysdk-ci .
+
+      - name: Run unit tests in Docker
+        run: |
+          docker run --rm \
+            b24pysdk-ci \
+            pytest -m "unit"
+
+  # Live webhook smoke test against the test portal. The credentials live only in
+  # the `live-portal` environment: it is available to the main branch only and
+  # every run waits for approval by the environment reviewer, so branches and
+  # pull requests never receive them.
+  live-profile:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: live-portal
+
     env:
       B24_DOMAIN: ${{ secrets.B24_DOMAIN }}
       B24_WEBHOOK: ${{ secrets.B24_WEBHOOK }}
@@ -62,19 +84,10 @@ jobs:
             --build-arg PYTHON_VERSION=3.14 \
             -t b24pysdk-ci .
 
-      # Always run a minimal webhook smoke test to catch core token/request regressions.
       - name: Run scope profile tests in Docker
         run: |
           docker run --rm \
-            -e B24_DOMAIN=$B24_DOMAIN \
-            -e B24_WEBHOOK=$B24_WEBHOOK \
+            -e B24_DOMAIN \
+            -e B24_WEBHOOK \
             b24pysdk-ci \
             pytest -m "profile"
-
-      - name: Run unit tests in Docker
-        run: |
-          docker run --rm \
-            -e B24_DOMAIN=$B24_DOMAIN \
-            -e B24_WEBHOOK=$B24_WEBHOOK \
-            b24pysdk-ci \
-            pytest -m "unit"
